@@ -1,0 +1,78 @@
+version: '3.8'
+
+services:
+  # MySQL Database Service
+  db:
+    image: mysql:8.0
+    container_name: qguard-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: qguard_db
+      MYSQL_USER: qguard_user
+      MYSQL_PASSWORD: qguard_pass
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "qguard_user", "-pqguard_pass"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - qguard-net
+
+  # Backend REST API Service (FastAPI)
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: qguard-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=mysql+pymysql://qguard_user:qguard_pass@db:3306/qguard_db
+      - APP_ENV=production
+      - DEBUG=false
+      - BUSINESS_HOURS_START=10:00
+      - BUSINESS_HOURS_END=17:00
+      - SLOT_DURATION_MINUTES=30
+      - ORGANIZER_TIMEZONE=America/New_York
+      - ORGANIZER_NAME=TrevasQ Quantum Solutions
+      - ORGANIZER_EMAIL=demos@trevasq.com
+      - FRONTEND_URL=http://localhost:5173
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM_EMAIL=${SMTP_FROM_EMAIL:-demos@trevasq.com}
+    ports:
+      - "8000:8000"
+    networks:
+      - qguard-net
+
+  # Frontend Web UI (React + Vite + Nginx)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: qguard-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+    networks:
+      - qguard-net
+
+volumes:
+  mysql_data:
+    driver: local
+
+networks:
+  qguard-net:
+    driver: bridge
