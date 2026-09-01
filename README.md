@@ -1,4 +1,5 @@
 # QGuard Demo Scheduling System
+# QGuard Demo Scheduling System
 
 > **Enterprise Post-Quantum Cryptography Demo Scheduling Platform for TrevasQ Quantum Solutions.**
 > *Technical Assessment Submission for Software Developer Intern Position.*
@@ -34,8 +35,7 @@ graph TD
     end
 
     subgraph Storage ["Database Layer"]
-        MySQL[("MySQL 8.0 (Docker / Production)")]
-        SQLite[("SQLite (Zero-Dependency Dev Fallback)")]
+        PostgreSQL[("PostgreSQL 16 (Docker / Production)")]
     end
 
     Prospect -->|1. Browses Platform| Landing
@@ -44,7 +44,7 @@ graph TD
     BookingFlow -->|POST /api/bookings (Only on Step 3 Confirm)| APIRoutes
     
     APIRoutes --> BookingService
-    BookingService -->|3. Unique active_slot & Row Locking| Storage
+    BookingService -->|3. Database-enforced unique active_slot| Storage
     BookingService --> SecurityService
     BookingService --> ICSEngine
     BookingService --> EmailEngine
@@ -91,8 +91,8 @@ Preventing two prospects from booking the same slot is enforced at the **databas
 1. **Unique Active Slot Database Constraint (`active_slot`)**:
    - The database enforces a `UNIQUE` index on the `active_slot` column (e.g. `'2026-09-03 14:00:00'`).
    - When active, `active_slot` holds the UTC timestamp. When cancelled, `active_slot` is set to `NULL`, immediately permitting rebooking.
-2. **Pessimistic Row-Level Locking (`with_for_update()`)**:
-   - Active bookings are locked in a serializable transaction block before checking existing status.
+2. **Database-Enforced Conflict Protection**:
+   - Booking creation relies on the database's unique `active_slot` constraint so concurrent requests for the same active slot cannot both succeed.
 3. **Database-Level Integrity Error Catching**:
    - Any simultaneous collision at the exact same millisecond that bypasses application checks is trapped by the DB engine and converted into a `409 Conflict` HTTP error response.
 4. **Rescheduling & Cancellation Atomicity**:
