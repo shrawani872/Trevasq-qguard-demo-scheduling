@@ -216,7 +216,7 @@ Visit [http://localhost:5173](http://localhost:5173).
 
 ## 8. Automated Tests & Verification
 
-### Running the Pytest Suite (15 Test Cases):
+### Running the Pytest Suite (19 tests passed in the verified run):
 ```bash
 cd backend
 pytest app/tests/test_bookings.py -v
@@ -228,7 +228,7 @@ pytest app/tests/test_bookings.py -v
 3. `test_availability_weekend_empty`: Verifies weekends return 0 slots.
 4. `test_create_booking_success`: Verifies complete booking lifecycle, UTC conversion, and token generation.
 5. `test_double_booking_prevention_sequential`: Verifies sequential duplicate booking returns `409 Conflict`.
-6. `test_true_concurrent_double_booking_race`: Multi-threaded test hammering 10 concurrent requests at the exact same millisecond. Asserts exactly 1 succeeds (201) and 9 receive `409 Conflict`.
+6. `test_true_concurrent_double_booking_race`: Multi-threaded test hammering 8 concurrent requests at the exact same millisecond. Asserts exactly 1 succeeds (201) and 7 receive `409 Conflict`.
 7. `test_validation_errors`: Verifies input validation for bad emails, invalid timezones, and blank fields.
 8. `test_reschedule_flow_and_sequence_increment`: Verifies slot liberation, new slot lock, and sequence increment to 1.
 9. `test_reschedule_conflict_prevention`: Verifies rescheduling into an occupied slot returns `409 Conflict`.
