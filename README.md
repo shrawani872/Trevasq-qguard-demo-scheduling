@@ -41,7 +41,7 @@ graph TD
     Prospect -->|1. Browses Platform| Landing
     Prospect -->|2. Selects Slot & Submits Info| BookingFlow
     BookingFlow -->|GET /api/availability| APIRoutes
-    BookingFlow -->|POST /api/bookings (Only on Step 3 Confirm)| APIRoutes
+    BookingFlow -->|POST /api/bookings - Only on Step 3 Confirm| APIRoutes
     
     APIRoutes --> BookingService
     BookingService -->|3. Database-enforced unique active_slot| Storage
