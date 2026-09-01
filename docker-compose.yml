@@ -1,22 +1,21 @@
 version: '3.8'
 
 services:
-  # MySQL Database Service
+  # PostgreSQL Database Service
   db:
-    image: mysql:8.0
-    container_name: qguard-mysql
+    image: postgres:16-alpine
+    container_name: qguard-postgres
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: rootpassword
-      MYSQL_DATABASE: qguard_db
-      MYSQL_USER: qguard_user
-      MYSQL_PASSWORD: qguard_pass
+      POSTGRES_DB: qguard_db
+      POSTGRES_USER: qguard_user
+      POSTGRES_PASSWORD: qguard_pass
     ports:
-      - "3307:3306"
+      - "5432:5432"
     volumes:
-      - mysql_data:/var/lib/mysql
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "qguard_user", "-pqguard_pass"]
+      test: ["CMD-SHELL", "pg_isready -U qguard_user -d qguard_db"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -35,7 +34,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      - DATABASE_URL=mysql+pymysql://qguard_user:qguard_pass@db:3306/qguard_db
+      - DATABASE_URL=postgresql+psycopg2://qguard_user:qguard_pass@db:5432/qguard_db
       - APP_ENV=production
       - DEBUG=false
       - BUSINESS_HOURS_START=10:00
@@ -70,7 +69,7 @@ services:
       - qguard-net
 
 volumes:
-  mysql_data:
+  postgres_data:
     driver: local
 
 networks:

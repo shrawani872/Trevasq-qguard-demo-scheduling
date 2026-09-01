@@ -93,9 +93,9 @@ export default function App() {
                 setManageToken('');
                 setManageModalOpen(true);
               }}
-              className="hover:text-cyan-300 transition-colors"
+              className="hover:text-cyan-300 transition-colors flex items-center gap-1.5"
             >
-              Manage Booking
+              <span>My Bookings</span>
             </button>
             <a href="#overview" className="hover:text-cyan-300 transition-colors">Overview</a>
             <a href="#standards" className="hover:text-cyan-300 transition-colors">NIST PQC Specs</a>
@@ -114,9 +114,13 @@ export default function App() {
         isOpen={bookingModalOpen}
         onClose={() => setBookingModalOpen(false)}
         onToast={showToast}
+        onOpenManage={(token) => {
+          setManageToken(token || '');
+          setManageModalOpen(true);
+        }}
       />
 
-      {/* Reschedule & Cancellation Management Modal */}
+      {/* Reschedule, Cancellation & My Bookings Modal */}
       <RescheduleCancelModal
         isOpen={manageModalOpen}
         initialToken={manageToken}
@@ -125,6 +129,7 @@ export default function App() {
           setManageToken('');
         }}
         onToast={showToast}
+        onOpenNewBooking={() => setBookingModalOpen(true)}
       />
     </div>
   );

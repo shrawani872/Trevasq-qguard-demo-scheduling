@@ -128,8 +128,10 @@ class BookingResponse(BaseModel):
     end_time_utc: str
     start_time_local: str
     end_time_local: str
+    formatted_date: str
     timezone: str
     status: str
+    sequence: int = 0
     created_at: str
 
     model_config = ConfigDict(from_attributes=True)
@@ -152,9 +154,21 @@ class BookingDetailResponse(BookingResponse):
     """
     Response when inspecting a booking via a secure token.
     """
+    reschedule_token: str
+    cancel_token: str
+    reschedule_url: str
+    cancel_url: str
+    ics_download_url: str
+    meeting_url: str
     can_reschedule: bool
     can_cancel: bool
-    meeting_url: str
+
+
+class BatchLookupRequest(BaseModel):
+    """
+    Payload for fetching multiple bookings by tokens (used by My Bookings view).
+    """
+    tokens: List[str] = Field(..., max_length=50, description="List of secure tokens")
 
 
 class RescheduleRequest(BaseModel):

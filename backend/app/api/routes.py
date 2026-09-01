@@ -1,11 +1,12 @@
 import datetime
-from typing import Optional
+from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Booking
 from app.schemas import (
     AvailabilityResponse,
+    BatchLookupRequest,
     BookingCreateRequest,
     BookingCreatedResponse,
     BookingDetailResponse,
@@ -14,6 +15,7 @@ from app.schemas import (
     RescheduleRequest
 )
 from app.services.booking_service import (
+    batch_lookup_bookings,
     cancel_demo_booking,
     create_demo_booking,
     get_business_slots_for_date,
@@ -69,11 +71,26 @@ def create_booking(
     """
     Creates a new demo booking.
     - Validates visitor details (Name, Work Email, Company, Job Title).
-    - Prevents double booking via database-level transaction locking.
+    - Prevents double booking via database UNIQUE constraint on active_slot.
     - Generates non-guessable secure tokens for reschedule & cancellation.
     - Triggers email confirmation with attached .ics calendar invite.
     """
     return create_demo_booking(payload, db)
+
+
+@router.post(
+    "/bookings/batch-lookup",
+    response_model=List[BookingDetailResponse],
+    summary="Batch Lookup Bookings by Tokens"
+)
+def get_batch_bookings(
+    payload: BatchLookupRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Look up multiple bookings by their management tokens for the 'My Bookings' view.
+    """
+    return batch_lookup_bookings(payload.tokens, db)
 
 
 @router.get(
@@ -146,11 +163,17 @@ def download_ics(
             detail="Booking reference not found."
         )
 
-    ics_content = generate_ics_calendar(booking, is_cancellation=(booking.status == "CANCELLED"))
+    is_canc = (booking.status == "CANCELLED")
+    ics_content = generate_ics_calendar(booking, is_cancellation=is_canc)
+    
+    filename = f"qguard-demo-{booking.booking_reference}{'-cancelled' if is_canc else ''}.ics"
+    method_str = "CANCEL" if is_canc else "REQUEST"
+    
     return Response(
         content=ics_content,
-        media_type="text/calendar",
+        media_type=f"text/calendar; charset=utf-8; method={method_str}",
         headers={
-            "Content-Disposition": f'attachment; filename="qguard-demo-{booking.booking_reference}.ics"'
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Type": f"text/calendar; charset=utf-8; method={method_str}"
         }
     )

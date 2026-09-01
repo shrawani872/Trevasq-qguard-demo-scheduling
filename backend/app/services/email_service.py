@@ -12,6 +12,11 @@ from app.services.ics_service import generate_ics_calendar
 logger = logging.getLogger("qguard.email")
 
 
+def is_smtp_configured() -> bool:
+    """Check if real SMTP credentials have been provided in the environment."""
+    return bool(settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_HOST.strip())
+
+
 def _format_datetime_for_user(dt_utc, tz_str: str) -> str:
     """Format UTC datetime into human-friendly string in user's timezone."""
     try:
@@ -118,7 +123,7 @@ def send_booking_confirmation_email(booking: Booking, is_reschedule: bool = Fals
     ics_bytes = generate_ics_calendar(booking, is_cancellation=False)
 
     # If SMTP is not configured, trigger development fallback logger
-    if not settings.SMTP_HOST or not settings.SMTP_USER:
+    if not is_smtp_configured():
         logger.info(
             "==================== [EMAIL SERVICE: DEV FALLBACK LOG] ====================\n"
             f"TO: {booking.email}\n"
@@ -193,7 +198,7 @@ def send_cancellation_email(booking: Booking) -> bool:
 
     ics_bytes = generate_ics_calendar(booking, is_cancellation=True)
 
-    if not settings.SMTP_HOST or not settings.SMTP_USER:
+    if not is_smtp_configured():
         logger.info(
             "==================== [EMAIL SERVICE: CANCELLATION FALLBACK LOG] ====================\n"
             f"TO: {booking.email}\n"

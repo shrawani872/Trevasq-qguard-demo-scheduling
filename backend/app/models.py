@@ -34,6 +34,16 @@ class Booking(Base):
     # Status: 'CONFIRMED', 'CANCELLED', 'RESCHEDULED'
     status = Column(String(20), nullable=False, default="CONFIRMED", index=True)
 
+    # Active Slot Constraint:
+    # Stored as 'YYYY-MM-DD HH:MM:SS' string when status is 'CONFIRMED'.
+    # When status is 'CANCELLED', set to NULL.
+    # Because SQL UNIQUE permits multiple NULL values, this allows multiple historical
+    # cancelled records for a slot while strictly forbidding two active CONFIRMED bookings.
+    active_slot = Column(String(64), unique=True, nullable=True, index=True)
+
+    # RFC 5545 Calendar Sequence (incremented on each reschedule for Outlook / Apple Cal update sync)
+    sequence = Column(Integer, nullable=False, default=0)
+
     # Cryptographically Secure Authorization Tokens
     reschedule_token = Column(String(64), unique=True, nullable=False, index=True)
     cancel_token = Column(String(64), unique=True, nullable=False, index=True)
@@ -43,8 +53,8 @@ class Booking(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     __table_args__ = (
-        Index("ix_active_slot", "start_time_utc", "status"),
+        Index("ix_active_slot_status", "start_time_utc", "status"),
     )
 
     def __repr__(self):
-        return f"<Booking(id={self.id}, ref={self.booking_reference}, email='{self.email}', start='{self.start_time_utc}', status='{self.status}')>"
+        return f"<Booking(id={self.id}, ref={self.booking_reference}, email='{self.email}', start='{self.start_time_utc}', status='{self.status}', seq={self.sequence})>"

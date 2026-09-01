@@ -1,9 +1,29 @@
-import React, { useState } from 'react';
-import { CheckCircle2, Download, Copy, Check, ExternalLink, Calendar, Key, AlertTriangle, ArrowRight } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { CheckCircle2, Download, Copy, Check, Calendar, Key, RefreshCw, Trash2, ArrowRight } from 'lucide-react';
 import { getIcsDownloadUrl } from '../../services/api';
 
-export default function Step4Confirmation({ bookingResult, onClose, onReset }) {
+export default function Step4Confirmation({ bookingResult, onClose, onReset, onOpenManage }) {
   const [copiedToken, setCopiedToken] = useState(null);
+
+  // Save management tokens to localStorage so My Bookings can fetch live data after refresh
+  useEffect(() => {
+    if (!bookingResult) return;
+    try {
+      const stored = localStorage.getItem('qguard_my_bookings');
+      const bookingsList = stored ? JSON.parse(stored) : [];
+
+      const newEntry = {
+        booking_reference: bookingResult.booking_reference,
+        reschedule_token: bookingResult.reschedule_token,
+        cancel_token: bookingResult.cancel_token,
+      };
+
+      const updated = [newEntry, ...bookingsList.filter(b => b.booking_reference !== bookingResult.booking_reference)];
+      localStorage.setItem('qguard_my_bookings', JSON.stringify(updated));
+    } catch (e) {
+      console.warn("Could not save booking tokens to localStorage", e);
+    }
+  }, [bookingResult]);
 
   const copyToClipboard = (text, label) => {
     navigator.clipboard.writeText(text);
@@ -26,7 +46,7 @@ export default function Step4Confirmation({ bookingResult, onClose, onReset }) {
           </span>
           <h3 className="text-xl font-bold text-white mt-1">We've Secured Your Time Slot!</h3>
           <p className="text-xs text-slate-300 mt-0.5">
-            A calendar invitation and confirmation email have been sent to <strong className="text-white">{bookingResult.email}</strong>.
+            {bookingResult.message || `A calendar invitation has been prepared for ${bookingResult.email}.`}
           </p>
         </div>
       </div>
@@ -56,32 +76,53 @@ export default function Step4Confirmation({ bookingResult, onClose, onReset }) {
           </div>
 
           <div>
-            <span className="text-slate-500 text-[10px] uppercase font-semibold">Scheduled Time</span>
+            <span className="text-slate-500 text-[10px] uppercase font-semibold">Scheduled Date & Time</span>
+            <div className="text-white font-medium mt-0.5">{bookingResult.formatted_date}</div>
             <div className="text-cyan-300 font-bold mt-0.5">
-              {bookingResult.start_time_local} – {bookingResult.end_time_local}
+              {bookingResult.start_time_local} – {bookingResult.end_time_local} ({bookingResult.timezone})
             </div>
-            <div className="text-slate-400 text-[11px]">{bookingResult.timezone} (30 mins)</div>
           </div>
         </div>
       </div>
 
-      {/* 1-Click .ICS Download Action */}
-      <div className="p-4 rounded-xl bg-slate-900/60 border border-cyan-500/20 flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="flex items-center gap-3 text-xs text-left">
-          <Calendar className="w-5 h-5 text-cyan-400 shrink-0" />
-          <div>
-            <span className="font-bold text-white block">Add to your calendar</span>
-            <span className="text-slate-400 text-[11px]">Download universal <code>.ics</code> for Google Calendar, Apple, Outlook</span>
-          </div>
-        </div>
+      {/* 1-Click Action Buttons: ICS, Reschedule, Cancel */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         <a
           href={icsUrl}
           download={`qguard-demo-${bookingResult.booking_reference}.ics`}
-          className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 transition-colors shadow-md shadow-cyan-500/20 shrink-0"
+          className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 transition-all shadow-md shadow-cyan-500/20"
         >
-          <Download className="w-3.5 h-3.5" />
+          <Download className="w-4 h-4" />
           <span>Download .ICS</span>
         </a>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (onOpenManage) {
+              onClose();
+              onOpenManage(bookingResult.reschedule_token);
+            }
+          }}
+          className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 hover:border-cyan-500/40 transition-all"
+        >
+          <RefreshCw className="w-3.5 h-3.5 text-cyan-400" />
+          <span>Reschedule Demo</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (onOpenManage) {
+              onClose();
+              onOpenManage(bookingResult.cancel_token);
+            }
+          }}
+          className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-rose-300 bg-slate-900 hover:bg-rose-950/30 border border-slate-700 hover:border-rose-500/40 transition-all"
+        >
+          <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+          <span>Cancel Demo</span>
+        </button>
       </div>
 
       {/* Cryptographically Secure Management Links */}
@@ -91,7 +132,7 @@ export default function Step4Confirmation({ bookingResult, onClose, onReset }) {
           <span>Secure Management Tokens</span>
         </div>
         <p className="text-[11px] text-slate-400">
-          Save these private links to modify your demo without creating an account:
+          Save these private links to modify your demo anytime without creating an account:
         </p>
 
         {/* Reschedule Link */}

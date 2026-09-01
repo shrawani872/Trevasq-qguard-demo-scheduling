@@ -4,21 +4,26 @@ from app.config import settings
 from app.models import Booking
 
 
-def generate_ics_calendar(booking: Booking, is_cancellation: bool = False, sequence: int = 0) -> bytes:
+def generate_ics_calendar(booking: Booking, is_cancellation: bool = False, sequence: int = None) -> bytes:
     """
     Generate an RFC 5545 compliant iCalendar (.ics) byte payload for the demo booking.
-    Includes Organizer, Attendee, UTC timestamps, meeting URLs, and management tokens.
+    Includes Organizer, Attendee, UTC timestamps, meeting URLs, sequence tracking,
+    and Microsoft Outlook CDO compatibility properties.
     """
     cal = Calendar()
     cal.add("prodid", "-//TrevasQ Quantum Solutions//QGuard Demo Scheduler//EN")
     cal.add("version", "2.0")
     cal.add("calscale", "GREGORIAN")
-    cal.add("method", "CANCEL" if is_cancellation else "REQUEST")
+    method = "CANCEL" if is_cancellation else "REQUEST"
+    cal.add("method", method)
 
     event = Event()
-    event.add("uid", f"qguard-demo-{booking.booking_reference}-{booking.id}@trevasq.com")
+    # Stable UID based on unique booking reference ensures Outlook & Apple update existing event
+    event.add("uid", f"qguard-demo-{booking.booking_reference}@trevasq.com")
     event.add("dtstamp", datetime.datetime.now(datetime.timezone.utc))
-    event.add("sequence", sequence)
+    
+    seq_num = sequence if sequence is not None else getattr(booking, "sequence", 0)
+    event.add("sequence", seq_num)
 
     # Ensure timestamps are UTC-aware datetime
     start_utc = booking.start_time_utc
@@ -52,7 +57,18 @@ def generate_ics_calendar(booking: Booking, is_cancellation: bool = False, seque
     event.add("description", description_text)
     event.add("location", vText(settings.DEMO_MEETING_URL))
     event.add("status", "CANCELLED" if is_cancellation else "CONFIRMED")
-    event.add("transp", "OPAQUE")
+    event.add("class", "PUBLIC")
+    event.add("priority", 5)
+
+    # Outlook Microsoft CDO compatibility flags
+    if is_cancellation:
+        event.add("transp", "TRANSPARENT")
+        event.add("x-microsoft-cdo-busystatus", "FREE")
+        event.add("x-microsoft-cdo-intendedstatus", "FREE")
+    else:
+        event.add("transp", "OPAQUE")
+        event.add("x-microsoft-cdo-busystatus", "BUSY")
+        event.add("x-microsoft-cdo-intendedstatus", "BUSY")
 
     # Organizer setup
     organizer = vCalAddress(f"MAILTO:{settings.ORGANIZER_EMAIL}")
@@ -64,8 +80,9 @@ def generate_ics_calendar(booking: Booking, is_cancellation: bool = False, seque
     attendee = vCalAddress(f"MAILTO:{booking.email}")
     attendee.params["cn"] = vText(booking.name)
     attendee.params["role"] = vText("REQ-PARTICIPANT")
-    attendee.params["partstat"] = vText("ACCEPTED")
-    attendee.params["rsvp"] = vText("TRUE")
+    attendee.params["partstat"] = "DECLINED" if is_cancellation else "ACCEPTED"
+    attendee.params["rsvp"] = "FALSE" if is_cancellation else "TRUE"
+    attendee.params["cutype"] = vText("INDIVIDUAL")
     event.add("attendee", attendee, encode=0)
 
     cal.add_component(event)

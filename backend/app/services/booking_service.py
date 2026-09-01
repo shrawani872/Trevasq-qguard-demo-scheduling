@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from app.config import settings
 from app.models import Booking
 from app.schemas import (
@@ -19,7 +20,7 @@ from app.schemas import (
     RescheduleRequest,
     SlotInfo
 )
-from app.services.email_service import send_booking_confirmation_email, send_cancellation_email
+from app.services.email_service import is_smtp_configured, send_booking_confirmation_email, send_cancellation_email
 
 logger = logging.getLogger("qguard.booking")
 
@@ -174,26 +175,10 @@ def create_demo_booking(payload: BookingCreateRequest, db: Session) -> BookingCr
     end_dt = start_dt + datetime.timedelta(minutes=settings.SLOT_DURATION_MINUTES)
     naive_start_utc = start_dt.replace(tzinfo=None)
     naive_end_utc = end_dt.replace(tzinfo=None)
+    slot_str = naive_start_utc.strftime("%Y-%m-%d %H:%M:%S")
 
-    # Transactional Concurrency Lock for Double Booking Prevention
+    # Database-level double-booking protection: INSERT and rely on UNIQUE(active_slot)
     try:
-        # Check if DB supports row-level locking (MySQL) or fallback for SQLite
-        query = db.query(Booking).filter(
-            Booking.start_time_utc == naive_start_utc,
-            Booking.status == "CONFIRMED"
-        )
-        if not settings.DATABASE_URL.startswith("sqlite"):
-            query = query.with_for_update()
-
-        existing_conflict = query.first()
-        if existing_conflict:
-            logger.warning(f"Double-booking conflict prevented at {naive_start_utc} for {payload.email}")
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="This time slot has already been booked by another attendee. Please select a different slot."
-            )
-
-        # Generate unique tokens and reference
         booking_ref = generate_booking_reference()
         reschedule_tok = generate_secure_token()
         cancel_tok = generate_secure_token()
@@ -209,6 +194,8 @@ def create_demo_booking(payload: BookingCreateRequest, db: Session) -> BookingCr
             end_time_utc=naive_end_utc,
             timezone=payload.timezone,
             status="CONFIRMED",
+            active_slot=slot_str,
+            sequence=0,
             reschedule_token=reschedule_tok,
             cancel_token=cancel_tok,
         )
@@ -218,9 +205,13 @@ def create_demo_booking(payload: BookingCreateRequest, db: Session) -> BookingCr
         db.refresh(new_booking)
         logger.info(f"Booking {booking_ref} created successfully for {new_booking.email} at {naive_start_utc}")
 
-    except HTTPException:
+    except IntegrityError as ie:
         db.rollback()
-        raise
+        logger.warning(f"Database IntegrityError (race condition double-booking caught): {ie}")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This time slot has already been booked by another attendee. Please select a different slot."
+        )
     except Exception as exc:
         db.rollback()
         logger.error(f"Database error during booking creation: {exc}", exc_info=True)
@@ -229,13 +220,19 @@ def create_demo_booking(payload: BookingCreateRequest, db: Session) -> BookingCr
             detail="Failed to complete booking due to a database error. Please try again."
         )
 
-    # Send confirmation email asynchronously / with fallback
+    # Send confirmation email after booking is fully confirmed and committed
     send_booking_confirmation_email(new_booking, is_reschedule=False)
 
     # Localized display strings
     user_tz = ZoneInfo(payload.timezone)
     local_start = start_dt.astimezone(user_tz)
     local_end = end_dt.astimezone(user_tz)
+
+    msg = (
+        "Demo session booked successfully. A confirmation email with calendar invitation has been dispatched."
+        if is_smtp_configured()
+        else "Demo session booked successfully. (Development mode: SMTP not configured; calendar invitation is ready for direct .ICS download below)."
+    )
 
     return BookingCreatedResponse(
         booking_reference=new_booking.booking_reference,
@@ -248,8 +245,10 @@ def create_demo_booking(payload: BookingCreateRequest, db: Session) -> BookingCr
         end_time_utc=end_dt.isoformat(),
         start_time_local=local_start.strftime("%I:%M %p"),
         end_time_local=local_end.strftime("%I:%M %p"),
+        formatted_date=local_start.strftime("%A, %B %d, %Y"),
         timezone=new_booking.timezone,
         status=new_booking.status,
+        sequence=new_booking.sequence,
         created_at=new_booking.created_at.isoformat() if new_booking.created_at else datetime.datetime.now(datetime.timezone.utc).isoformat(),
         reschedule_token=new_booking.reschedule_token,
         cancel_token=new_booking.cancel_token,
@@ -257,14 +256,14 @@ def create_demo_booking(payload: BookingCreateRequest, db: Session) -> BookingCr
         cancel_url=f"{settings.FRONTEND_URL}/#manage?token={new_booking.cancel_token}",
         ics_download_url=f"/api/bookings/{new_booking.booking_reference}/ics",
         meeting_url=settings.DEMO_MEETING_URL,
-        message="Demo session booked successfully. A confirmation email with calendar invitation has been dispatched."
+        message=msg
     )
 
 
 def get_booking_by_token(token: str, db: Session) -> BookingDetailResponse:
     """
     Lookup booking by either reschedule_token or cancel_token.
-    Validates token validity without leaking unneeded secrets.
+    Validates token validity and returns comprehensive details for management.
     """
     booking = (
         db.query(Booking)
@@ -302,19 +301,90 @@ def get_booking_by_token(token: str, db: Session) -> BookingDetailResponse:
         end_time_utc=utc_end.isoformat(),
         start_time_local=local_start.strftime("%I:%M %p"),
         end_time_local=local_end.strftime("%I:%M %p"),
+        formatted_date=local_start.strftime("%A, %B %d, %Y"),
         timezone=booking.timezone,
         status=booking.status,
+        sequence=booking.sequence or 0,
         created_at=booking.created_at.isoformat() if booking.created_at else utc_start.isoformat(),
+        reschedule_token=booking.reschedule_token,
+        cancel_token=booking.cancel_token,
+        reschedule_url=f"{settings.FRONTEND_URL}/#manage?token={booking.reschedule_token}",
+        cancel_url=f"{settings.FRONTEND_URL}/#manage?token={booking.cancel_token}",
+        ics_download_url=f"/api/bookings/{booking.booking_reference}/ics",
+        meeting_url=settings.DEMO_MEETING_URL,
         can_reschedule=is_confirmed and is_in_future,
-        can_cancel=is_confirmed and is_in_future,
-        meeting_url=settings.DEMO_MEETING_URL
+        can_cancel=is_confirmed and is_in_future
     )
+
+
+def batch_lookup_bookings(tokens: List[str], db: Session) -> List[BookingDetailResponse]:
+    """
+    Lookup multiple bookings given a list of secure tokens (used by My Bookings view).
+    """
+    if not tokens:
+        return []
+
+    clean_tokens = [t.strip() for t in tokens if t and t.strip()]
+    if not clean_tokens:
+        return []
+
+    bookings = (
+        db.query(Booking)
+        .filter(
+            (Booking.reschedule_token.in_(clean_tokens)) | (Booking.cancel_token.in_(clean_tokens))
+        )
+        .order_by(Booking.start_time_utc.desc())
+        .all()
+    )
+
+    results: List[BookingDetailResponse] = []
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+
+    for booking in bookings:
+        user_tz = ZoneInfo(booking.timezone)
+        utc_start = booking.start_time_utc.replace(tzinfo=datetime.timezone.utc)
+        utc_end = booking.end_time_utc.replace(tzinfo=datetime.timezone.utc)
+        local_start = utc_start.astimezone(user_tz)
+        local_end = utc_end.astimezone(user_tz)
+
+        is_confirmed = booking.status == "CONFIRMED"
+        is_in_future = utc_start > now_utc
+
+        results.append(
+            BookingDetailResponse(
+                booking_reference=booking.booking_reference,
+                name=booking.name,
+                email=booking.email,
+                company=booking.company,
+                job_title=booking.job_title,
+                phone=booking.phone,
+                start_time_utc=utc_start.isoformat(),
+                end_time_utc=utc_end.isoformat(),
+                start_time_local=local_start.strftime("%I:%M %p"),
+                end_time_local=local_end.strftime("%I:%M %p"),
+                formatted_date=local_start.strftime("%A, %B %d, %Y"),
+                timezone=booking.timezone,
+                status=booking.status,
+                sequence=booking.sequence or 0,
+                created_at=booking.created_at.isoformat() if booking.created_at else utc_start.isoformat(),
+                reschedule_token=booking.reschedule_token,
+                cancel_token=booking.cancel_token,
+                reschedule_url=f"{settings.FRONTEND_URL}/#manage?token={booking.reschedule_token}",
+                cancel_url=f"{settings.FRONTEND_URL}/#manage?token={booking.cancel_token}",
+                ics_download_url=f"/api/bookings/{booking.booking_reference}/ics",
+                meeting_url=settings.DEMO_MEETING_URL,
+                can_reschedule=is_confirmed and is_in_future,
+                can_cancel=is_confirmed and is_in_future
+            )
+        )
+
+    return results
 
 
 def reschedule_demo_booking(token: str, payload: RescheduleRequest, db: Session) -> BookingResponse:
     """
     Reschedule an existing booking to a new available time slot.
-    Releases previous slot atomically and updates existing record.
+    Releases previous slot atomically, updates record, and increments calendar sequence.
     """
     booking = (
         db.query(Booking)
@@ -345,49 +415,40 @@ def reschedule_demo_booking(token: str, payload: RescheduleRequest, db: Session)
     if new_start_dt <= now_utc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Cannot reschedule to a past time slot."
+            detail="Cannot reschedule to a time slot in the past."
         )
 
     if new_start_dt.minute not in (0, 30) or new_start_dt.second != 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Rescheduled start time must be aligned to 30-minute intervals."
+            detail="Reschedule slot must align to a 30-minute interval."
         )
 
     new_end_dt = new_start_dt + datetime.timedelta(minutes=settings.SLOT_DURATION_MINUTES)
     naive_new_start_utc = new_start_dt.replace(tzinfo=None)
     naive_new_end_utc = new_end_dt.replace(tzinfo=None)
+    new_slot_str = naive_new_start_utc.strftime("%Y-%m-%d %H:%M:%S")
 
-    # Lock and verify availability of the new slot (excluding this booking if same)
+    # Atomic update: UNIQUE(active_slot) prevents double-booking the new slot
     try:
-        conflict_query = db.query(Booking).filter(
-            Booking.start_time_utc == naive_new_start_utc,
-            Booking.status == "CONFIRMED",
-            Booking.id != booking.id
-        )
-        if not settings.DATABASE_URL.startswith("sqlite"):
-            conflict_query = conflict_query.with_for_update()
-
-        if conflict_query.first():
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="The selected reschedule slot is already booked. Please select another slot."
-            )
-
-        # Update existing booking record
         booking.start_time_utc = naive_new_start_utc
         booking.end_time_utc = naive_new_end_utc
+        booking.active_slot = new_slot_str
+        booking.sequence = (booking.sequence or 0) + 1
         if payload.timezone:
             booking.timezone = payload.timezone
-        booking.status = "CONFIRMED"
 
         db.commit()
         db.refresh(booking)
-        logger.info(f"Booking {booking.booking_reference} successfully rescheduled to {naive_new_start_utc}")
+        logger.info(f"Booking {booking.booking_reference} successfully rescheduled to {naive_new_start_utc} (sequence: {booking.sequence})")
 
-    except HTTPException:
+    except IntegrityError as ie:
         db.rollback()
-        raise
+        logger.warning(f"IntegrityError while rescheduling: {ie}")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The selected reschedule slot is already booked. Please select another slot."
+        )
     except Exception as exc:
         db.rollback()
         logger.error(f"Error while rescheduling booking {booking.booking_reference}: {exc}", exc_info=True)
@@ -414,15 +475,18 @@ def reschedule_demo_booking(token: str, payload: RescheduleRequest, db: Session)
         end_time_utc=new_end_dt.isoformat(),
         start_time_local=local_start.strftime("%I:%M %p"),
         end_time_local=local_end.strftime("%I:%M %p"),
+        formatted_date=local_start.strftime("%A, %B %d, %Y"),
         timezone=booking.timezone,
         status=booking.status,
+        sequence=booking.sequence,
         created_at=booking.created_at.isoformat() if booking.created_at else new_start_dt.isoformat()
     )
 
 
 def cancel_demo_booking(token: str, db: Session) -> CancelResponse:
     """
-    Cancel an existing booking, marking status as CANCELLED and freeing the slot.
+    Cancel an existing booking, marking status as CANCELLED and freeing the slot immediately.
+    Requires the dedicated cancellation token.
     """
     booking = (
         db.query(Booking)
@@ -446,9 +510,10 @@ def cancel_demo_booking(token: str, db: Session) -> CancelResponse:
 
     try:
         booking.status = "CANCELLED"
+        booking.active_slot = None
         db.commit()
         db.refresh(booking)
-        logger.info(f"Booking {booking.booking_reference} marked as CANCELLED.")
+        logger.info(f"Booking {booking.booking_reference} marked as CANCELLED and active slot released.")
     except Exception as exc:
         db.rollback()
         logger.error(f"Error cancelling booking {booking.booking_reference}: {exc}", exc_info=True)

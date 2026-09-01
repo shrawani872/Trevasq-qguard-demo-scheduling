@@ -32,11 +32,11 @@ export default function Navbar({ onOpenBooking, onOpenManage }) {
         <div className="flex items-center gap-3">
           <button
             onClick={onOpenManage}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-300 bg-slate-800/60 hover:bg-slate-800 hover:text-white border border-slate-700/60 transition-all duration-150"
-            title="Reschedule or Cancel with Secure Token"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-200 bg-slate-800/80 hover:bg-slate-800 hover:text-white border border-slate-700/80 hover:border-cyan-500/40 transition-all duration-150"
+            title="View all your previous bookings, reschedule, or cancel"
           >
             <KeyRound className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Manage Booking</span>
+            <span>My Bookings</span>
           </button>
 
           <button

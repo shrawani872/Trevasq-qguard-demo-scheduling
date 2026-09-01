@@ -5,9 +5,7 @@ import Step2DateTime from './Step2DateTime';
 import Step3Review from './Step3Review';
 import Step4Confirmation from './Step4Confirmation';
 
-export default function BookingModal({ isOpen, onClose, onToast }) {
-  if (!isOpen) return null;
-
+export default function BookingModal({ isOpen, onClose, onToast, onOpenManage }) {
   const [step, setStep] = useState(1);
   const [formData, setFormData] = useState({
     name: '',
@@ -21,6 +19,8 @@ export default function BookingModal({ isOpen, onClose, onToast }) {
     start_time_utc: ''
   });
   const [bookingResult, setBookingResult] = useState(null);
+
+  if (!isOpen) return null;
 
   const updateFormData = (fields) => {
     setFormData((prev) => ({ ...prev, ...fields }));
@@ -153,6 +153,7 @@ export default function BookingModal({ isOpen, onClose, onToast }) {
               bookingResult={bookingResult}
               onClose={onClose}
               onReset={handleReset}
+              onOpenManage={onOpenManage}
             />
           )}
         </div>

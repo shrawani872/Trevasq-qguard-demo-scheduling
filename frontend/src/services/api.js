@@ -101,6 +101,22 @@ export async function cancelBooking(token) {
 }
 
 /**
+ * Batch lookup bookings by tokens for My Bookings dashboard.
+ */
+export async function batchLookupBookings(tokens) {
+  const url = `${API_BASE_URL}/bookings/batch-lookup`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json'
+    },
+    body: JSON.stringify({ tokens })
+  });
+  return handleResponse(response);
+}
+
+/**
  * Return direct URL for ICS calendar invitation download.
  */
 export function getIcsDownloadUrl(bookingReference) {

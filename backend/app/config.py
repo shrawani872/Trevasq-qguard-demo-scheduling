@@ -17,10 +17,10 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     DEBUG: bool = True
 
-    # Database Configuration (Defaults to MySQL in Docker, fallback to SQLite for quick tests)
+    # Database Configuration (PostgreSQL for production; SQLite only when explicitly configured)
     DATABASE_URL: str = os.getenv(
         "DATABASE_URL",
-        "mysql+pymysql://qguard_user:qguard_pass@localhost:3306/qguard_db"
+        "postgresql+psycopg2://qguard_user:qguard_pass@localhost:5432/qguard_db"
     )
 
     # Business Hours & Booking Constraints
