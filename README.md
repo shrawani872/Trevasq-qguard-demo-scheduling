@@ -71,13 +71,12 @@ graph TD
   - FastAPI (High-performance async REST framework)
   - Pydantic v2 & Pydantic Settings (Strict runtime validation)
   - SQLAlchemy 2.0 (Relational ORM and transactional query builder)
-  - PyMySQL & Cryptography (MySQL database driver)
+  - psycopg2-binary (PostgreSQL database driver)
   - `zoneinfo` (Python standard library IANA timezone conversion)
   - `secrets` (Cryptographically strong pseudo-random number generator for tokens)
   - `icalendar` (RFC 5545 standard calendar event file generator)
 - **Database**:
-  - MySQL 8.0 (Containerized with healthcheck)
-  - SQLite (Built-in lightweight fallback for zero-dependency standalone execution)
+  - PostgreSQL 16 (Containerized with healthcheck)
 - **DevOps & Containerization**:
   - Docker & Docker Compose (Multi-stage container builds)
 
