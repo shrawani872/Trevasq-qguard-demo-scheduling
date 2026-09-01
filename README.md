@@ -1,5 +1,4 @@
 # QGuard Demo Scheduling System
-# QGuard Demo Scheduling System
 
 > **Enterprise Post-Quantum Cryptography Demo Scheduling Platform for TrevasQ Quantum Solutions.**
 > *Technical Assessment Submission for Software Developer Intern Position.*
